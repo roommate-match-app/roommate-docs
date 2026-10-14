@@ -26,3 +26,17 @@
 
 ## Принципиальная ERD-диаграмма
 * [ERD-диаграмма](assets/erd.png)
+
+## Реализация в БД (roommate-backend)
+
+Таблицы (20): `users`, `profiles`, `hobbies`, `bad_habits`, `preferences`, `likes`, `matches`,
+`chats`, `messages`, `announcements`, `announcement_rules`, `addresses`, `announcement_amenities`,
+`announcement_photos`, `applications`, `notifications`, `favorites`, `views`, `complaints`, `reviews`.
+
+Объединения сущностей при реализации:
+* **Анкета** = `profiles` + `hobbies` + `bad_habits`.
+* **Жильё / Комната / Адрес / Удобство** = `announcements` + `addresses` + `announcement_rules` + `announcement_amenities`.
+* **Фотография** = `announcement_photos` и `profiles.photo_url`.
+
+Полиморфные связи `favorites` и `views` реализованы через `target_type` (`profile` | `announcement`)
+и `target_id`.

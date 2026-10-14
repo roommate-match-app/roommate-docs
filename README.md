@@ -15,3 +15,5 @@
 * [Сущности и ERD-диаграмма](entities-and-erd.md)
 * [Roadmap проекта](roadmap.md)
 * [ERD-диаграмма](assets/erd.png)
+* [План работ backend-команды](backend-plan.md)
+* [Задачи Database Engineer](db-engineer-tasks.md)
