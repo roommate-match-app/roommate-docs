@@ -24,7 +24,6 @@
 | `migrations/versions/0001_initial.py` | ✅ начальная схема (20 таблиц) |
 | `migrations/versions/0002_announcement_fields.py` | ✅ `title`, `rental_type`, `hidden`, `total_rooms >= 0` |
 | `migrations/versions/0003_remove_announcement_free.py` | ✅ удалено устаревшее поле `free` |
-| `app/db/seed.sql`, `seed_demo.sql` | ❌ удалены из репозитория; данные создаются через интерфейс |
 | `tests/` | ✅ 31 тест на SQLite, миграции проверяются на PostgreSQL в CI |
 
 ## 3. Актуальная схема (20 таблиц)
