@@ -1,108 +1,70 @@
 # Задачи Database Engineer
 
-Документ выделяет зону ответственности Database Engineer ([Шейко Артём]) отдельно от остальных
-backend-задач и описывает его текущие задачи на основе фактического состояния репозитория
-`roommate-backend`.
+Документ описывает зону ответственности Database Engineer ([Шейко Артём]) и текущее состояние слоя данных в `roommate-backend`.
 
 Общий план backend-команды: [backend-plan.md](backend-plan.md).
 
-> **Статус реализации:** задачи DB-1..DB-7 выполнены в репозитории `roommate-backend`
-> (пакет исправлен, `app/db/database.py` создан, схемы согласованы, Alembic инициализирован
-> с baseline-миграцией, `seed.sql` наполнен, схема расширена до 20 сущностей).
-
----
-
 ## 1. Зона ответственности
 
-* Схема базы данных (PostgreSQL 16): таблицы, связи, внешние ключи, ограничения.
-* SQLAlchemy-модели и их соответствие SQL-схеме.
-* Миграции Alembic (baseline + последующие изменения).
-* Индексы и производительность выборок (фильтрация, мэтчинг).
-* Seed-данные для локальной разработки и демонстрации.
+* Схема базы данных PostgreSQL 16: таблицы, связи, внешние ключи, ограничения.
+* SQLAlchemy-модели и их соответствие схеме.
+* Миграции Alembic.
+* Ограничения целостности и производительность выборок.
+* Подготовка БД к локальному запуску, тестам и деплою.
 
----
+## 2. Текущее состояние
 
-## 2. Текущее состояние (файлы зоны ответственности)
-
-| Файл | Состояние |
+| Артефакт | Состояние |
 | :--- | :--- |
-| `app/db/DB.sql` | ✅ сырой DDL, 13 таблиц |
-| `app/db/sсhemas/models.py` | ⚠️ ORM-модели есть, но импорт `app.db.database` не разрешается |
-| `app/db/seed.sql` | ❌ пустой (0 байт) |
-| `app/db/database.py` | ❌ отсутствует |
-| `app/db/__init__.py` | ❌ отсутствует |
-| Alembic (`alembic.ini`, `migrations/`) | ❌ отсутствует |
+| `app/db/models/models.py` | ✅ 20 ORM-моделей (SQLAlchemy 2.0) |
+| `app/db/database.py` | ✅ engine, `SessionLocal`, `Base`, `get_db` |
+| `app/db/schemas/` | ✅ Pydantic-DTO, включая поля объявлений и уведомлений |
+| `app/db/DB.sql` | ✅ справочный DDL, соответствует актуальной схеме |
+| `alembic.ini`, `migrations/` | ✅ Alembic настроен, `env.py` использует `settings.DATABASE_URL` |
+| `migrations/versions/0001_initial.py` | ✅ начальная схема (20 таблиц) |
+| `migrations/versions/0002_announcement_fields.py` | ✅ `title`, `rental_type`, `hidden`, `total_rooms >= 0` |
+| `migrations/versions/0003_remove_announcement_free.py` | ✅ удалено устаревшее поле `free` |
+| `app/db/seed.sql`, `seed_demo.sql` | ❌ удалены из репозитория; данные создаются через интерфейс |
+| `tests/` | ✅ 31 тест на SQLite, миграции проверяются на PostgreSQL в CI |
 
----
+## 3. Актуальная схема (20 таблиц)
 
-## 3. Текущие задачи
+`users`, `profiles`, `hobbies`, `bad_habits`, `preferences`, `likes`, `matches`, `chats`, `messages`, `announcements`, `announcement_rules`, `addresses`, `announcement_amenities`, `announcement_photos`, `applications`, `notifications`, `favorites`, `views`, `complaints`, `reviews`.
 
-### DB-1 — Починить пакет и связку «модели ↔ движок» (блокер)
+### Ключевые ограничения и изменения
 
-* Создать `app/db/database.py`: `engine = create_engine(settings.DATABASE_URL)`,
-  `SessionLocal = sessionmaker(...)`, `Base` (`DeclarativeBase` в стиле SQLAlchemy 2.0), `get_db()`.
-* Создать пустые `__init__.py` в `app/`, `app/core/`, `app/db/`, `app/db/schemas/`.
-* Исправить имя папки `sсhemas` (кириллическая «с») → `schemas` (латиница).
-* Развести ORM-модели (`app/db/models/`) и Pydantic-DTO (`app/db/schemas/`).
+* `profiles`: `first_name` без `last_name`; `age` 18–99; `gender` `male`/`female`; `district` может быть пустой строкой; `minutes_to_metro` nullable и не используется в UI.
+* `announcements`:
+  * `rental_type` с CHECK `IN ('room', 'apartment')`;
+  * `total_rooms` с CHECK `>= 0` (0 — студия);
+  * `room_price >= 0`, `area > 0`;
+  * `title`, `hidden` (по умолчанию `FALSE`);
+  * поле `free` удалено.
+* `addresses`: `district` может быть пустой строкой, `announcement_id` уникален.
+* `announcement_photos`: до 10 фотографий на объявление (валидация в API), `is_main`, `position >= 0`.
+* `applications`: статус `pending`/`accepted`/`rejected`, уникальная пара `(announcement_id, applicant_id)`.
+* `notifications`: `chat_id` nullable, FK на `chats` с `ON DELETE SET NULL`.
+* `likes`: уникальная пара `(from_user_id, to_user_id)`, запрет лайка себе.
+* `matches`: `user1_id < user2_id`, уникальная пара.
+* `chats`: `match_id` уникален (1:1).
+* `reviews`: рейтинг 1–5, уникальная пара `(reviewer_id, reviewed_user_id)`.
+* `favorites` и `views`: полиморфная связь `target_type` (`profile`/`announcement`) + `target_id`.
 
-**Критерий приёмки:** `python -c "from app.db.models import User; print(User.__tablename__)"` выполняется без ошибок.
+## 4. Выполненные задачи
 
-### DB-2 — Свести `DB.sql` и ORM к единому источнику истины
-
-* Выбрать источник истины (рекомендуется ORM + Alembic), `DB.sql` сделать bootstrap-скриптом.
-* Устранить расхождения по `UNIQUE`, `ON DELETE`, `server_default` и именам CHECK-констрейнтов.
-* Исправить дубль имени `check_noise_pref` в `models.py` (`BadHabits` и `Preferences`).
-
-**Критерий приёмки:** метаданные моделей соответствуют `DB.sql` (или `DB.sql` перегенерирован из моделей).
-
-### DB-3 — Alembic и baseline-миграция (deliverable Фазы 1)
-
-* Добавить `alembic` в `requirements.txt`, выполнить `alembic init`.
-* Настроить `env.py` под `Base.metadata` и `settings.DATABASE_URL`.
-* Сгенерировать baseline-миграцию на текущие 13 таблиц.
-
-**Критерий приёмки:** `alembic upgrade head` на чистой БД создаёт всю схему.
-
-### DB-4 — Наполнить `seed.sql` демонстрационными данными
-
-* Профили, хобби, привычки, предпочтения.
-* Связки `likes → matches → chats → messages`.
-* `announcements` + `addresses` + `announcement_rules`; несколько `reviews`.
-
-**Критерий приёмки:** фронтенд работает на реальных данных из БД вместо моков `localStorage`.
-
-### DB-5 — Расширить схему до 20 сущностей из `entities-and-erd.md`
-
-* Добавить отсутствующие сущности: анкета (`questionnaires`), `photos`, `housing`/`rooms`,
-  `amenities`, `applications`, `notifications`, `complaints`, `views`, `favorites`
-  (полиморфная связь `target_type` + `target_id`).
-* Согласовать имена таблиц с `roadmap.md`; при изменении — обновить документацию.
-
-**Критерий приёмки:** схема покрывает все 20 сущностей (или зафиксировано обоснованное объединение).
-
-### DB-6 — Индексы и ограничения под мэтчинг и фильтрацию (Фаза 2.2)
-
-* Индексы по `metro_station`, бюджету, `city`/`district`, привычкам.
-* Составные индексы по `matches`, `messages(chat_id, sent_at)`.
-* `GIN`/`pg_trgm` для поиска по `TEXT[]`-предпочтениям при необходимости.
-
-**Критерий приёмки:** `EXPLAIN ANALYZE` ключевых выборок использует индексы.
-
-### DB-7 — Инфраструктура БД и гигиена
-
-* Проверить `docker-compose.yml` (PostgreSQL 16-alpine, том `postgres_data`).
-* При необходимости подключить `DB.sql`/`seed.sql` как init-скрипты контейнера.
-* Обновить `.env.example` и `README.md` при появлении Alembic.
-
-**Критерий приёмки:** `docker compose up` поднимает БД, применимую миграциями.
-
----
-
-## 4. Приоритеты
-
-| Приоритет | Задачи | Обоснование |
+| ID | Задача | Статус |
 | :--- | :--- | :--- |
-| P0 (блокер) | DB-1, DB-2, DB-3 | Без них backend и миграции не запускаются |
-| P1 | DB-4 | Нужно фронтенду для интеграции |
-| P2 | DB-5, DB-6 | Расширение функциональности (Фаза 2) |
-| P3 | DB-7 | Инфраструктурная гигиена |
+| **DB-1** | Исправление пакета и связки «модели ↔ движок» | ✅ выполнено |
+| **DB-2** | Согласование `DB.sql` и ORM, устранение дублей ограничений | ✅ выполнено |
+| **DB-3** | Alembic и baseline-миграция | ✅ выполнено (единая чистая `0001_initial`) |
+| **DB-4** | Демо-данные `seed.sql` | ✅ выполнено ранее, затем удалено из репозитория для чистоты |
+| **DB-5** | Расширение схемы до 20 сущностей | ✅ выполнено |
+| **DB-6** | Ограничения и уникальность под мэтчинг/лайки/заявки | ✅ выполнено |
+| **DB-7** | Инфраструктура БД и гигиена репозитория | ✅ выполнено |
+
+## 5. Направления развития
+
+* Добавить индексы под активные фильтры (`rental_type`, `hidden`, `city`, `metro_station`, `created_at`) по мере роста данных.
+* Настроить автоматические резервные копии PostgreSQL.
+* При необходимости — миграции для новых полей карты/геокодирования.
+* Поддерживать единый источник истины: ORM → Alembic → справочный `DB.sql`.

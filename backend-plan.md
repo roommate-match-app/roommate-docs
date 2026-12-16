@@ -1,116 +1,87 @@
-# План работ backend-команды
+# Backend: текущее состояние и план работ
 
-Документ описывает текущее состояние репозитория `roommate-backend`, выявленные пробелы
-относительно проектной документации и распределение задач между участниками backend-команды.
+Документ описывает актуальное состояние репозитория `roommate-backend`, реализованные задачи и направления развития.
 
-Роли (см. `README.md` проекта):
+Роли (см. `README.md`):
 * **[Шейко Артём]** — Backend-разработчик / Тимлид / **Database Engineer**.
 * **[Чепур Алексей]** — DevOps / Backend-разработчик / Frontend-разработчик.
 
-> Задачи Database Engineer вынесены в отдельный документ: [db-engineer-tasks.md](db-engineer-tasks.md).
+> Задачи Database Engineer выделены в [db-engineer-tasks.md](db-engineer-tasks.md).
 
-> **Статус реализации:** план выполнен в репозитории `roommate-backend` — реализованы
-> задачи BE-1..BE-8 и DB-1..DB-7 (FastAPI-роутеры UC-1..UC-10, JWT-авторизация, 20 ORM-моделей,
-> Alembic, seed-данные, тесты). Подробности — в README бэкенда.
->
-> **Готовность к интеграции с фронтендом:** добавлены refresh-токены, загрузка фото
-> (`/api/uploads` + `/media`), счётчики непрочитанного, админ-модерация (`/api/admin`),
-> настраиваемый CORS, healthcheck БД, Docker-стек (`docker compose up --build`),
-> экспорт `openapi.json`, линт (ruff) и CI. Фронтенд может подключаться к API.
+## 1. Текущее состояние
 
----
-
-## 1. Текущее состояние репозитория `roommate-backend`
-
-| Артефакт | Статус |
+| Компонент | Состояние |
 | :--- | :--- |
-| `app/main.py` (`GET /health`, CORS) | ✅ есть |
-| `app/core/config.py` (`pydantic-settings`) | ✅ есть |
-| `app/db/DB.sql` (сырой PostgreSQL DDL, 13 таблиц) | ✅ есть |
-| `app/db/sсhemas/models.py` (SQLAlchemy-модели) | ⚠️ есть, но не импортируется |
-| `app/db/seed.sql` | ❌ пустой (0 байт) |
-| `app/db/database.py` (Base / engine / SessionLocal) | ❌ отсутствует |
-| Пакетные `__init__.py` | ❌ отсутствуют |
-| Alembic + baseline-миграции | ❌ отсутствует |
-| Роутеры, сервисы, репозитории, Pydantic-DTO | ❌ отсутствуют |
-| Auth / JWT | ❌ отсутствует |
-| Тесты | ❌ отсутствуют |
+| `app/main.py` | FastAPI-приложение, подключение роутеров, CORS, rate limit, обработчики ошибок, `/health`, `/health/db` |
+| `app/core/config.py` | `pydantic-settings`, обязательные `DATABASE_URL` и `SECRET_KEY`, CORS, лимиты, загрузки |
+| `app/core/security.py` | bcrypt, JWT access/refresh |
+| `app/core/middleware.py` | `X-Request-ID`, логирование, rate limit |
+| `app/core/validation_errors.py` | Локализация ошибок Pydantic/FastAPI на русский |
+| `app/db/models/` | 20 ORM-моделей SQLAlchemy 2.0 |
+| `app/db/schemas/` | Pydantic-DTO по разделам API |
+| `app/db/database.py` | engine, `SessionLocal`, `Base`, `get_db` |
+| `app/api/routers/` | Роутеры auth, profiles, browse, likes, chats, announcements, reviews, notifications, favorites, complaints, uploads, admin |
+| `app/services/` | matching, notifications, chat (совпадение+чат), media (удаление файлов) |
+| `migrations/` | Alembic: `0001_initial`, `0002_announcement_fields`, `0003_remove_announcement_free` |
+| `tests/` | 31 pytest-тест (SQLite, без внешней БД) |
+| `scripts/deploy.sh` | Деплой обоих репозиториев на VPS |
+| `.github/workflows/ci.yml` | Линт, тесты, проверка миграций на PostgreSQL, деплой |
+| `openapi.json` | Экспортированная OpenAPI-схема |
 
-Фактически бэкенд представляет собой скелет FastAPI и сырую схему БД. Пользовательские
-эндпоинты отсутствуют.
+## 2. Реализованные возможности API
 
----
+### Аутентификация и пользователи
+* `POST /api/auth/register`, `/login`, `/refresh`; `GET /api/auth/me`.
+* JWT access + refresh, bcrypt-хеширование, роли `user`/`admin`, блокировка.
 
-## 2. Разделение зон ответственности
+### Анкета и предпочтения
+* `GET/POST/PUT /api/profiles/me`, `GET/PUT /api/profiles/me/preferences`.
+* `GET /api/profiles/{user_id}`, `POST /api/profiles/{user_id}/view`.
+* Поля анкеты: `first_name`, `age`, `gender`, `city`, `district` (необязателен), `metro_station`, `bio`, `photo_url`, `hobbies`, `bad_habits`.
+* Фамилия удалена; `minutes_to_metro` остаётся nullable-полем для совместимости и не используется в UI.
+* Профиль и предпочтения доступны только авторизованным пользователям.
 
-| Зона | Ответственный | Документ |
-| :--- | :--- | :--- |
-| Схема БД, ORM-модели, миграции, индексы, seed-данные | Database Engineer | [db-engineer-tasks.md](db-engineer-tasks.md) |
-| FastAPI-слои, DTO, auth, бизнес-логика, мэтчинг, чат, объявления | Backend-разработчики | раздел 4 настоящего документа |
-| Docker, окружение, интеграция, деплой | DevOps | `roadmap.md` |
+### Подбор и совпадения
+* `GET /api/candidates` — фильтры по городу, району, метро, полу, возрасту, минимальной совместимости; пагинация; сортировка по совместимости.
+* `POST/DELETE /api/likes/{user_id}`, `GET /api/likes/sent`, `/received`.
+* `GET /api/matches`, `GET /api/matches/{match_id}`.
+* Взаимный лайк создаёт `match` и `chat`; уведомления содержат `chat_id`.
 
-Database Engineer является критическим звеном: без рабочей связки «модели ↔ движок» и
-миграций backend-разработчики не могут запустить ни модели, ни поднять БД.
+### Чаты и уведомления
+* `GET /api/chats`, `GET /api/chats/unread-count`, `GET/POST /api/chats/{chat_id}/messages`, `POST /api/chats/{chat_id}/read`.
+* WebSocket: `/api/chats/ws/{chat_id}?token=...`.
+* `GET /api/notifications`, `/unread-count`, `POST /read-all`, `POST /{id}/read`.
+* Уведомления типов `like`, `match`, `message`, `application`, `review`; поле `chat_id` ссылается на чат.
 
----
+### Объявления и заявки
+* `POST /api/announcements`, `GET /api/announcements` (фильтры: `city`, `district`, `metro_station`, `max_price`, `rental_type`; скрытые исключены).
+* `GET /api/announcements/mine` — все объявления текущего пользователя, включая скрытые.
+* `GET/PUT/DELETE /api/announcements/{id}` — владелец может редактировать, скрывать (`hidden`) и удалять.
+* Фотографии: до 10, `is_main`, `position`; при удалении объявления файлы удаляются из `UPLOAD_DIR`.
+* `rental_type`: `room` / `apartment`; `total_rooms >= 0` (0 — студия); `title`, `hidden`, `rules.pets_allowed`.
+* `applications_count` возвращается в `AnnouncementOut`.
+* `POST /api/announcements/{id}/applications` — создаёт заявку, чат и стартовое сообщение владельцу; уведомление владельца содержит `chat_id`.
+* `GET /api/announcements/{id}/applications`, `GET /api/applications/me`, `PATCH /api/applications/{id}`.
 
-## 3. Gap-анализ (состояние кода против документации)
+### Отзывы, избранное, жалобы, загрузки, администрирование
+* `POST /api/reviews`, `GET /api/users/{id}/reviews`, `GET /api/users/{id}/rating`.
+* `GET/POST /api/favorites`, `DELETE /api/favorites/{id}`.
+* `POST/GET /api/complaints`, `GET /api/complaints/me`.
+* `POST /api/uploads`, раздача `/media`.
+* `/api/admin/users` (поиск, блок/разблок), `/api/admin/complaints` (список, изменение статуса), `/api/admin/announcements` (список, удаление с очисткой фото).
 
-1. **Сломанный импорт (блокер).** `app/db/sсhemas/models.py`: `from app.db.database import Base`,
-   но модуля `app/db/database.py` нет.
-2. **Нет пакетных `__init__.py`** в `app/`, `app/core/`, `app/db/`.
-3. **Опечатка в имени пакета.** Папка `sсhemas` использует кириллическую «с», а не латинскую —
-   ломает импорты на Linux/CI.
-4. **Конфликт назначения пакета.** В `schemas` по roadmap ожидаются Pydantic-DTO, а лежат ORM-модели —
-   нужно развести `models/` и `schemas/`.
-5. **`seed.sql` пуст.**
-6. **Нет Alembic** (требование Фазы 1 roadmap).
-7. **Дрейф схемы.** В БД 13 таблиц против 20 сущностей из `entities-and-erd.md`; отсутствуют
-   `questionnaires`, `photos`, `housing`/`rooms`, `amenities`, `applications`, `notifications`,
-   `complaints`, `views`, `favorites`.
-8. **Расхождение имён** между roadmap (`questionnaires`, `housing`, `rooms`, `notifications`)
-   и кодом (`profiles`, `announcements`, `addresses`).
-9. **Нет индексов** под фильтрацию и мэтчинг (метро, бюджет, привычки) — Фаза 2.2.
-10. **Дубль имени constraint** в ORM (`check_noise_pref` в `BadHabits` и `Preferences`) — конфликт при генерации миграций.
+## 3. Качество и инфраструктура
 
----
+* Все ошибки валидации и HTTP-ошибки локализованы на русский.
+* Тесты: 31 pytest-тест, включая сквозной сценарий UC-1 — UC-10, заявки с авточатом, объявления (фото, скрытие, удаление файлов, rental_type, студия), ошибки API.
+* CI: `ruff`, `pytest`, применение миграций на PostgreSQL 16.
+* CD: после успешных проверок GitHub Actions подключается к VPS и запускает `scripts/deploy.sh`.
+* Секреты и настройки хранятся в `.env` на сервере; в репозитории только `.env.example`.
 
-## 4. Задачи backend-разработчиков
+## 4. Направления развития
 
-Работы начинаются после разблокировки задач Database Engineer DB-1…DB-3.
-
-| ID | Задача | Связь с UC | Ожидаемый результат |
-| :--- | :--- | :--- | :--- |
-| **BE-1** | Структура приложения: `app/api/routers/`, `app/services/`, `app/repositories/`, `app/schemas/`; подключение роутеров в `main.py` | — | Каркас слоёв приложения |
-| **BE-2** | Pydantic-DTO по UC-1…UC-10 | UC-1…UC-10 | Автогенерация Swagger/OpenAPI на `/docs` |
-| **BE-3** | Аутентификация: регистрация/логин, хеш пароля, JWT, `get_current_user`, обновление `last_login` | UC-1 | Защищённые эндпоинты |
-| **BE-4** | CRUD профиля, анкеты и предпочтений | UC-2, UC-3, UC-4 | Управление анкетой |
-| **BE-5** | Подбор и мэтчинг: фильтрация анкет, процент совместимости, обработка взаимного лайка | UC-5, UC-6 | Список кандидатов + создание `match`/`chat` |
-| **BE-6** | Чат и уведомления: REST/WebSocket, фиксация прочтения, генерация уведомлений | UC-7, UC-8 | Рабочая переписка |
-| **BE-7** | Объявления жилья и отзывы: публикация, заявки на подселение, отзывы и рейтинг | UC-9, UC-10 | Обратный сценарий |
-| **BE-8** | Качество: интеграционный тест сквозного сценария, актуализация Swagger, чистая git-история | — | Приёмка Фазы 3 |
-
----
-
-## 5. Порядок работ и зависимости
-
-```
-DB-1 ─► DB-2 ─► DB-3 ─┬─► BE-1 ─► BE-2 ─► BE-3 ─► BE-4 ─► BE-5 ─► BE-6 ─► BE-7 ─► BE-8
-                      │
-DB-4 (seed) ──────────┴─► интеграция фронтенда с реальными данными
-DB-5, DB-6 (расширение схемы, индексы) ─► по мере реализации итераций 2.1–2.4
-```
-
-**Критический путь:** `DB-1 → DB-2 → DB-3`. Пока связка «модели ↔ движок» и Alembic не готовы,
-backend не может ни импортировать модели, ни мигрировать базу.
-
----
-
-## 6. Риски и открытые вопросы
-
-* **Источник истины схемы.** Рекомендуется ORM + Alembic как источник истины, а `DB.sql` — как
-  генерируемый bootstrap, иначе неизбежен рассинхрон.
-* **20 сущностей против 13 таблиц.** Нужно либо расширить схему (DB-5), либо зафиксировать объединение
-  анкеты с профилем и обновить `entities-and-erd.md`.
-* **Расхождение имён** roadmap ↔ код — синхронизировать документацию после решения DB-5.
-* **Кириллическая «с»** в пути — исправить до настройки CI на Linux.
+* Отдельная административная панель (сейчас модерация через Swagger/API).
+* Более детальное покрытие тестами граничных случаев и фронтенда.
+* Индексы под активные фильтры и рост данных.
+* Автоматические резервные копии БД и медиа.
+* Интеграция внешних источников жилья только через официальные API/фиды.
