@@ -170,4 +170,4 @@ erDiagram
 
 ## Примечание об изображении ERD
 
-Файл [assets/erd.png](assets/erd.png) — историческая иллюстрация концептуальной ERD. Актуальная схема соответствует таблицам и связям, описанным выше, и миграциям `0001_initial`, `0002_announcement_fields`, `0003_remove_announcement_free`.
+Файл [assets/roommate.png](assets/roommate.png) — иллюстрация концептуальной ERD. Cхема соответствует таблицам и связям, описанным выше, и миграциям.
